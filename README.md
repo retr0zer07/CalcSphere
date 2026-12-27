@@ -32,6 +32,13 @@ Calculadora Android nativa, rápida y personalizable construida con Kotlin y Jet
 
 El APK queda en `app\build\outputs\apk\debug\`.
 
+## Prototipo visual
+
+La propuesta interactiva de interfaz está en `design\index.html`. Se puede abrir
+directamente en un navegador moderno, sin instalar dependencias ni iniciar un
+servidor. Android seguirá usando la interfaz anterior hasta que se apruebe este
+prototipo y se implemente sobre Compose.
+
 Para generar una versión de publicación, configura tu almacén de claves y ejecuta:
 
 ```powershell
