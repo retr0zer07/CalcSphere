@@ -14,7 +14,8 @@ Calculadora Android nativa, rápida y personalizable construida con Kotlin y Jet
   energía, potencia, presión, velocidad y tamaño de datos.
 - Búsqueda de categorías dentro de Unidades y menú lateral visual.
 - Herramienta inicial configurable, precisión decimal, separadores, notación
-  científica, tema oscuro, color de acento y pantalla siempre encendida.
+  científica, tema oscuro, cuatro paletas de color y pantalla siempre encendida.
+- Diseño violeta inicial con teclado anclado abajo, iconos Material y tarjetas redondeadas.
 - Sin anuncios ni telemetría. Solo Divisas usa Internet para solicitar tasas.
 
 ## Requisitos

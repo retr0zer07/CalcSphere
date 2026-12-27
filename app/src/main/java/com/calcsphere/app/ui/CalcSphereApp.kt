@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,9 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,9 +32,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -57,10 +56,21 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.CurrencyExchange
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Percent
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -85,7 +96,6 @@ import com.calcsphere.app.data.HistoryItem
 import com.calcsphere.app.data.ToolId
 import com.calcsphere.app.data.UnitCatalog
 import com.calcsphere.app.data.UnitCategory
-import com.calcsphere.app.data.UnitDefinition
 import com.calcsphere.app.logic.CalculatorEngine
 import com.calcsphere.app.logic.NumberFormatter
 import kotlinx.coroutines.launch
@@ -146,33 +156,36 @@ fun CalcSphereApp(
         }
     ) {
         Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
             topBar = {
                 Column {
                     TopAppBar(
-                        title = { Text(currentTool.title, fontWeight = FontWeight.Bold) },
+                        title = {
+                            Text("CalcSphere", fontWeight = FontWeight.ExtraBold)
+                        },
                         navigationIcon = {
-                            TextButton(onClick = {
+                            IconButton(onClick = {
                                 scope.launch {
                                     if (drawerState.isClosed) drawerState.open() else drawerState.close()
                                 }
                             }) {
-                                Text("≡", fontSize = 25.sp)
+                                Icon(Icons.Outlined.Menu, contentDescription = "Abrir menú")
                             }
                         },
                         actions = {
                             if (currentTool in mainTools) {
-                                FilledTonalButton(
-                                    onClick = { showingHistory = !showingHistory },
-                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                IconButton(
+                                    onClick = { showingHistory = !showingHistory }
                                 ) {
-                                    Text(if (showingHistory) "←" else "◷", fontSize = 19.sp)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (showingHistory) "Volver" else "Historial")
+                                    Icon(
+                                        if (showingHistory) Icons.Outlined.Menu else Icons.Outlined.History,
+                                        contentDescription = if (showingHistory) "Volver" else "Historial"
+                                    )
                                 }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.background
                         )
                     )
                 }
@@ -237,7 +250,7 @@ private fun AppDrawer(currentTool: ToolId, onToolSelected: (ToolId) -> Unit) {
                         Text(tool.subtitle, style = MaterialTheme.typography.bodySmall)
                     }
                 },
-                icon = { Text(tool.symbol, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+                icon = { Icon(toolIcon(tool), contentDescription = null) },
                 selected = currentTool == tool,
                 onClick = { onToolSelected(tool) },
                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
@@ -248,7 +261,7 @@ private fun AppDrawer(currentTool: ToolId, onToolSelected: (ToolId) -> Unit) {
         listOf(ToolId.SETTINGS, ToolId.ABOUT).forEach { tool ->
             NavigationDrawerItem(
                 label = { Text(tool.title) },
-                icon = { Text(tool.symbol, fontSize = 18.sp) },
+                icon = { Icon(toolIcon(tool), contentDescription = null) },
                 selected = currentTool == tool,
                 onClick = { onToolSelected(tool) },
                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
@@ -256,6 +269,16 @@ private fun AppDrawer(currentTool: ToolId, onToolSelected: (ToolId) -> Unit) {
             )
         }
     }
+}
+
+private fun toolIcon(tool: ToolId): ImageVector = when (tool) {
+    ToolId.CALCULATOR -> Icons.Outlined.Straighten
+    ToolId.CURRENCY -> Icons.Outlined.CurrencyExchange
+    ToolId.VAT -> Icons.Outlined.Percent
+    ToolId.HEX -> Icons.Outlined.Code
+    ToolId.UNITS -> Icons.Outlined.SwapHoriz
+    ToolId.SETTINGS -> Icons.Outlined.Settings
+    ToolId.ABOUT -> Icons.Outlined.Info
 }
 
 @Composable
@@ -327,16 +350,16 @@ private fun CalculatorScreen(
             .onFailure { error = it.message ?: "Operación no válida" }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val keypadHeight = (maxHeight * 0.59f).coerceIn(300.dp, 430.dp)
+        Column(
+            Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp)
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalAlignment = Alignment.End) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.Bottom
+            ) {
                 OutlinedTextField(
                     value = expression,
                     onValueChange = {
@@ -344,12 +367,12 @@ private fun CalculatorScreen(
                         error = null
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.End),
+                    textStyle = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.End),
                     singleLine = true,
                     placeholder = { Text("0", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedContainerColor = MaterialTheme.colorScheme.background,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.background,
                         focusedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0f),
                         unfocusedIndicatorColor = MaterialTheme.colorScheme.outline.copy(alpha = 0f)
                     )
@@ -357,68 +380,93 @@ private fun CalculatorScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     preview?.let { format(it, preferences) } ?: error ?: "",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.End,
-                    color = error?.let { MaterialTheme.colorScheme.error } ?: MaterialTheme.colorScheme.primary
+                    color = error?.let { MaterialTheme.colorScheme.error } ?: MaterialTheme.colorScheme.onSurface
                 )
             }
-        }
-        val keys = listOf(
-            "C", "()", "⌫", "÷",
-            "7", "8", "9", "×",
-            "4", "5", "6", "−",
-            "1", "2", "3", "+",
-            "±", "0", ".", "="
-        )
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            modifier = Modifier.fillMaxWidth().height(410.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            userScrollEnabled = false
-        ) {
-            items(keys) { key ->
-                val operator = key in setOf("÷", "×", "−", "+")
-                Button(
-                    onClick = {
-                        when (key) {
-                            "C" -> clear()
-                            "⌫" -> {
-                                val range = expression.selection
-                                if (!range.collapsed) {
-                                    replaceSelection("")
-                                } else if (range.end > 0) {
-                                    val end = range.end
-                                    expression = TextFieldValue(
-                                        expression.text.removeRange(end - 1, end),
-                                        TextRange(end - 1)
-                                    )
-                                }
-                            }
-                            "()" -> replaceSelection(
-                                if (expression.text.count { it == '(' } > expression.text.count { it == ')' }) ")" else "("
+            val onKey: (String) -> Unit = { key ->
+                when (key) {
+                    "AC" -> clear()
+                    "⌫" -> {
+                        val range = expression.selection
+                        if (!range.collapsed) {
+                            replaceSelection("")
+                        } else if (range.end > 0) {
+                            val end = range.end
+                            expression = TextFieldValue(
+                                expression.text.removeRange(end - 1, end),
+                                TextRange(end - 1)
                             )
-                            "=" -> calculate()
-                            else -> append(key)
                         }
-                    },
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.height(76.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = when {
-                            key == "=" -> MaterialTheme.colorScheme.primary
-                            operator -> MaterialTheme.colorScheme.primaryContainer
-                            else -> MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        contentColor = when {
-                            key == "=" -> MaterialTheme.colorScheme.onPrimary
-                            operator -> MaterialTheme.colorScheme.onPrimaryContainer
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }
-                    )
-                ) { Text(key, fontSize = 24.sp, fontWeight = if (operator || key == "=") FontWeight.Bold else FontWeight.Medium) }
+                    }
+                    "=" -> calculate()
+                    else -> append(key)
+                }
             }
+            Column(
+                Modifier.fillMaxWidth().height(keypadHeight),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CalculatorKeyRow(listOf("AC", "%", "⌫", "÷"), Modifier.weight(1f), onKey)
+                CalculatorKeyRow(listOf("7", "8", "9", "×"), Modifier.weight(1f), onKey)
+                CalculatorKeyRow(listOf("4", "5", "6", "−"), Modifier.weight(1f), onKey)
+                CalculatorKeyRow(listOf("1", "2", "3", "+"), Modifier.weight(1f), onKey)
+                CalculatorKeyRow(listOf("0", ".", "="), Modifier.weight(1f), onKey, zeroWide = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalculatorKeyRow(
+    keys: List<String>,
+    modifier: Modifier,
+    onKey: (String) -> Unit,
+    zeroWide: Boolean = false
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        keys.forEach { key ->
+            CalculatorKey(
+                key = key,
+                onClick = { onKey(key) },
+                modifier = Modifier.weight(if (zeroWide && key == "0") 2.1f else 1f).fillMaxHeight()
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalculatorKey(key: String, onClick: () -> Unit, modifier: Modifier) {
+    val operator = key in setOf("÷", "×", "−", "+")
+    val utility = key in setOf("AC", "%", "⌫")
+    Button(
+        onClick = onClick,
+        shape = RoundedCornerShape(25.dp),
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = when {
+                key == "=" -> MaterialTheme.colorScheme.primary
+                operator -> MaterialTheme.colorScheme.primaryContainer
+                utility -> MaterialTheme.colorScheme.surfaceVariant
+                else -> MaterialTheme.colorScheme.surface
+            },
+            contentColor = when {
+                key == "=" -> MaterialTheme.colorScheme.onPrimary
+                operator -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp)
+    ) {
+        if (key == "⌫") {
+            Icon(Icons.AutoMirrored.Outlined.Backspace, contentDescription = "Borrar último carácter")
+        } else {
+            Text(key, fontSize = 23.sp, fontWeight = if (operator || key == "=") FontWeight.SemiBold else FontWeight.Medium)
         }
     }
 }
@@ -465,7 +513,12 @@ private fun CurrencyScreen(
         NumericField(amount, "Importe en $source") { amount = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DropdownField(currencies, source, "Desde", Modifier.weight(1f)) { source = it }
-            TextButton(onClick = { val old = source; source = target; target = old }) { Text("⇄") }
+            FilledTonalButton(
+                onClick = { val old = source; source = target; target = old },
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                contentPadding = PaddingValues(0.dp)
+            ) { Icon(Icons.Outlined.SwapHoriz, contentDescription = "Intercambiar monedas") }
             DropdownField(currencies, target, "Hacia", Modifier.weight(1f)) { target = it }
         }
         if (loading) {
@@ -476,6 +529,8 @@ private fun CurrencyScreen(
         }
         ResultCard(result?.let { format(it, preferences) + " $target" } ?: "Esperando tasa")
         OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.Refresh, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
             Text(if (loading) "Actualizando…" else "Actualizar tasas del día")
         }
         Button(
@@ -485,7 +540,8 @@ private fun CurrencyScreen(
                 rateValue?.let { preferences.exchangeRate = it }
                 result?.let { onRecord(ToolId.CURRENCY, "$amount $source → $target", "${format(it, preferences)} $target") }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(18.dp)
         ) { Text("Guardar en historial") }
     }
 }
@@ -521,7 +577,8 @@ private fun VatScreen(
                     onRecord(ToolId.VAT, "$amountText $detail", format(it, preferences))
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(18.dp)
         ) { Text("Guardar cálculo") }
     }
 }
@@ -561,7 +618,8 @@ private fun HexScreen(onRecord: (ToolId, String, String) -> Unit) {
                 }
                 error = if (integer == null) "Revisa el número" else null
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(18.dp)
         ) { Text("Guardar conversión") }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -596,6 +654,7 @@ private fun UnitsScreen(
             value = categorySearch,
             onValueChange = { categorySearch = it },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
             singleLine = true,
             label = { Text("Buscar categoría o unidad") },
             placeholder = { Text("Área, masa, energía…") }
@@ -612,7 +671,12 @@ private fun UnitsScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             DropdownField(category.units, from, "Desde", Modifier.weight(1f), { "${it.name} (${it.symbol})" }) { from = it }
-            TextButton(onClick = { val old = from; from = to; to = old }) { Text("⇄") }
+            FilledTonalButton(
+                onClick = { val old = from; from = to; to = old },
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                contentPadding = PaddingValues(0.dp)
+            ) { Icon(Icons.Outlined.SwapHoriz, contentDescription = "Intercambiar unidades") }
             DropdownField(category.units, to, "Hacia", Modifier.weight(1f), { "${it.name} (${it.symbol})" }) { to = it }
         }
         NumericField(amount, "Valor en ${from.symbol}") { amount = it }
@@ -623,7 +687,8 @@ private fun UnitsScreen(
                     onRecord(ToolId.UNITS, "$amount ${from.symbol}", "${format(it, preferences)} ${to.symbol}")
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(18.dp)
         ) { Text("Guardar conversión") }
     }
 }
@@ -654,7 +719,11 @@ private fun HistoryScreen(tool: ToolId, history: List<HistoryItem>, onClear: () 
                 val calculatorValues = Regex("[+−×÷]").split(item.expression)
                     .filter { it.isNotBlank() }
                 val valueCount = if (tool == ToolId.CALCULATOR) calculatorValues.size else 1
-                OutlinedCard(Modifier.fillMaxWidth()) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
                     Column(Modifier.padding(16.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
@@ -742,9 +811,12 @@ private fun SettingsScreen(
             preferences.darkTheme = it
             onThemeChanged(it)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("Violeta", "Verde", "Naranja", "Azul").forEachIndexed { index, label ->
-                FilterButton(label, accent == index, Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            listOf("Violeta", "Azul", "Bosque", "Crema").forEachIndexed { index, label ->
+                PaletteOption(label, accent == index) {
                     accent = index
                     preferences.accentColor = index
                     onAccentChanged(index)
@@ -794,10 +866,10 @@ private fun AboutScreen() {
 @Composable
 private fun ToolPage(title: String, subtitle: String, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
         Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
         content()
@@ -811,6 +883,7 @@ private fun NumericField(value: String, label: String, onValue: (String) -> Unit
         onValueChange = onValue,
         label = { Text(label) },
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done)
     )
@@ -832,7 +905,11 @@ private fun ResultCard(result: String, label: String = "Resultado") {
 
 @Composable
 private fun BaseResult(base: String, value: String) {
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(base, Modifier.width(48.dp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Text(value, Modifier.weight(1f), fontWeight = FontWeight.Medium)
@@ -864,9 +941,9 @@ private fun SettingSwitch(label: String, checked: Boolean, onChecked: (Boolean) 
 @Composable
 private fun FilterButton(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     if (selected) {
-        Button(onClick = onClick, modifier = modifier) { Text(label) }
+        Button(onClick = onClick, modifier = modifier.height(46.dp), shape = RoundedCornerShape(16.dp)) { Text(label) }
     } else {
-        OutlinedButton(onClick = onClick, modifier = modifier) { Text(label) }
+        FilledTonalButton(onClick = onClick, modifier = modifier.height(46.dp), shape = RoundedCornerShape(16.dp)) { Text(label) }
     }
 }
 
@@ -910,6 +987,7 @@ private fun <T> GenericDropdownField(
             label = { Text(label) },
             readOnly = true,
             modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+            shape = RoundedCornerShape(20.dp),
             trailingIcon = { Text("▾") }
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -923,6 +1001,35 @@ private fun <T> GenericDropdownField(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PaletteOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    val swatch = when (label) {
+        "Violeta" -> androidx.compose.ui.graphics.Color(0xFF7656D8)
+        "Azul" -> androidx.compose.ui.graphics.Color(0xFF2F6FD6)
+        "Bosque" -> androidx.compose.ui.graphics.Color(0xFF27775A)
+        else -> androidx.compose.ui.graphics.Color(0xFFD4A779)
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick).padding(6.dp)
+    ) {
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(swatch)
+                .padding(if (selected) 4.dp else 0.dp)
+        ) {
+            if (selected) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.surface))
+                Box(Modifier.fillMaxSize().padding(6.dp).clip(CircleShape).background(swatch))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
