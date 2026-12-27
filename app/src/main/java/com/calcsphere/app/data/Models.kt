@@ -8,7 +8,6 @@ enum class ToolId(val title: String, val keywords: String) {
     VAT("IVA", "impuesto porcentaje precio"),
     HEX("Hexadecimal", "binario decimal octal base programador"),
     UNITS("Unidades", "conversión longitud masa área volumen tiempo"),
-    HISTORY("Historial", "cálculos anteriores resultados"),
     SETTINGS("Ajustes", "inicio formato pantalla tema preferencias"),
     ABOUT("Acerca de", "información licencia compartir MIT");
 

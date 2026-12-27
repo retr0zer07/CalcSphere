@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calcsphere.app.BuildConfig
 import com.calcsphere.app.data.AppPreferences
+import com.calcsphere.app.data.ExchangeRateService
 import com.calcsphere.app.data.HistoryItem
 import com.calcsphere.app.data.ToolId
 import com.calcsphere.app.data.UnitCatalog
@@ -94,8 +96,7 @@ private val mainTools = listOf(
     ToolId.CURRENCY,
     ToolId.VAT,
     ToolId.HEX,
-    ToolId.UNITS,
-    ToolId.HISTORY
+    ToolId.UNITS
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,16 +108,23 @@ fun CalcSphereApp(
     onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
     var currentTool by remember { mutableStateOf(preferences.startTool) }
-    var search by remember { mutableStateOf("") }
+    var showingHistory by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val history = remember { mutableStateListOf<HistoryItem>().apply { addAll(preferences.history()) } }
+    val histories = remember {
+        mutableStateMapOf<ToolId, List<HistoryItem>>().apply {
+            mainTools.forEach { put(it, preferences.history(it)) }
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     fun record(tool: ToolId, expression: String, result: String) {
         if (expression.isBlank() || result.isBlank()) return
-        history.add(0, HistoryItem(System.currentTimeMillis(), tool, expression, result))
-        preferences.saveHistory(history)
+        val updated = listOf(HistoryItem(System.currentTimeMillis(), tool, expression, result)) +
+            histories[tool].orEmpty()
+        val limited = updated.take(100)
+        histories[tool] = limited
+        preferences.saveHistory(tool, limited)
     }
 
     ModalNavigationDrawer(
@@ -125,10 +133,9 @@ fun CalcSphereApp(
             ModalDrawerSheet(modifier = Modifier.widthIn(max = 320.dp).fillMaxHeight()) {
                 AppDrawer(
                     currentTool = currentTool,
-                    search = search,
                     onToolSelected = {
                         currentTool = it
-                        search = ""
+                        showingHistory = false
                         scope.launch { drawerState.close() }
                     }
                 )
@@ -149,48 +156,41 @@ fun CalcSphereApp(
                                 Text("≡", fontSize = 25.sp)
                             }
                         },
+                        actions = {
+                            if (currentTool in mainTools) {
+                                TextButton(onClick = { showingHistory = !showingHistory }) {
+                                    Text(if (showingHistory) "Volver" else "Historial")
+                                }
+                            }
+                        },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surface
                         )
-                    )
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        singleLine = true,
-                        placeholder = { Text("Buscar herramienta…") },
-                        leadingIcon = { Text("⌕", fontSize = 22.sp) },
-                        trailingIcon = {
-                            if (search.isNotBlank()) TextButton(onClick = { search = "" }) { Text("×") }
-                        }
                     )
                 }
             },
             snackbarHost = { SnackbarHost(snackbar) }
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-                if (search.isNotBlank()) {
-                    SearchResults(search) {
-                        currentTool = it
-                        search = ""
+                if (showingHistory && currentTool in mainTools) {
+                    HistoryScreen(currentTool, histories[currentTool].orEmpty()) {
+                        histories[currentTool] = emptyList()
+                        preferences.saveHistory(currentTool, emptyList())
                     }
                 } else {
                     when (currentTool) {
                         ToolId.CALCULATOR -> CalculatorScreen(
                             preferences = preferences,
-                            onRecord = ::record,
+                            onRecord = ::record
+                        )
+                        ToolId.CURRENCY -> CurrencyScreen(
+                            preferences,
+                            ::record,
                             onMessage = { scope.launch { snackbar.showSnackbar(it) } }
                         )
-                        ToolId.CURRENCY -> CurrencyScreen(preferences, ::record)
                         ToolId.VAT -> VatScreen(preferences, ::record)
                         ToolId.HEX -> HexScreen(::record)
                         ToolId.UNITS -> UnitsScreen(preferences, ::record)
-                        ToolId.HISTORY -> HistoryScreen(history) {
-                            history.clear()
-                            preferences.saveHistory(history)
-                        }
                         ToolId.SETTINGS -> SettingsScreen(
                             preferences,
                             onThemeChanged,
@@ -206,7 +206,7 @@ fun CalcSphereApp(
 }
 
 @Composable
-private fun AppDrawer(currentTool: ToolId, search: String, onToolSelected: (ToolId) -> Unit) {
+private fun AppDrawer(currentTool: ToolId, onToolSelected: (ToolId) -> Unit) {
     Column(Modifier.padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
             Box(
@@ -221,9 +221,7 @@ private fun AppDrawer(currentTool: ToolId, search: String, onToolSelected: (Tool
         }
         HorizontalDivider()
         Spacer(Modifier.height(8.dp))
-        mainTools
-            .filter { it.title.contains(search, true) || it.keywords.contains(search, true) }
-            .forEach { tool ->
+        mainTools.forEach { tool ->
                 NavigationDrawerItem(
                     label = { Text(tool.title) },
                     selected = currentTool == tool,
@@ -244,48 +242,35 @@ private fun AppDrawer(currentTool: ToolId, search: String, onToolSelected: (Tool
 }
 
 @Composable
-private fun SearchResults(query: String, onSelect: (ToolId) -> Unit) {
-    val results = ToolId.entries.filter {
-        it.title.contains(query, true) || it.keywords.contains(query, true)
-    }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (results.isEmpty()) {
-            item { Text("No hay herramientas que coincidan con \"$query\".", Modifier.padding(8.dp)) }
-        }
-        items(results) { tool ->
-            OutlinedCard(onClick = { onSelect(tool) }, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(tool.title, fontWeight = FontWeight.Bold)
-                    Text(tool.keywords, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CalculatorScreen(
     preferences: AppPreferences,
-    onRecord: (ToolId, String, String) -> Unit,
-    onMessage: (String) -> Unit
+    onRecord: (ToolId, String, String) -> Unit
 ) {
     var expression by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var total by remember { mutableStateOf(BigDecimal.ZERO) }
-    var totalCount by remember { mutableStateOf(0) }
     val preview = remember(expression) {
         runCatching { CalculatorEngine.evaluate(expression) }.getOrNull()
     }
+    val operators = listOf('+', '−', '×', '÷')
 
     fun append(value: String) {
         error = null
         expression = when (value) {
             "±" -> if (expression.startsWith("-")) expression.drop(1) else if (expression.isNotBlank()) "-($expression)" else "-"
             "%" -> if (expression.isNotEmpty()) "$expression%" else expression
+            in operators.map(Char::toString) -> {
+                if (expression.isEmpty()) {
+                    if (value == "−") value else expression
+                } else if (expression.last() in operators) {
+                    expression.dropLast(1) + value
+                } else {
+                    expression + value
+                }
+            }
+            "." -> {
+                val currentNumber = expression.takeLastWhile { it.isDigit() || it == '.' }
+                if ('.' in currentNumber) expression else expression + value
+            }
             else -> expression + value
         }
     }
@@ -324,30 +309,6 @@ private fun CalculatorScreen(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedCard(Modifier.weight(1f)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("SUMATORIA", style = MaterialTheme.typography.labelMedium)
-                    Text(format(total, preferences), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                    Text("$totalCount valores", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            FilledTonalButton(
-                onClick = {
-                    runCatching {
-                        val value = preview ?: CalculatorEngine.evaluate(expression)
-                        total = total.add(value)
-                        totalCount++
-                        expression = ""
-                    }.onFailure { onMessage("Introduce un valor válido para la sumatoria") }
-                },
-                modifier = Modifier.height(78.dp)
-            ) { Text("Σ\nAñadir") }
-            TextButton(
-                onClick = { total = BigDecimal.ZERO; totalCount = 0 },
-                modifier = Modifier.height(78.dp)
-            ) { Text("Vaciar") }
-        }
         val keys = listOf(
             "C", "()", "⌫", "÷",
             "7", "8", "9", "×",
@@ -357,9 +318,9 @@ private fun CalculatorScreen(
         )
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
-            modifier = Modifier.fillMaxWidth().height(350.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().height(410.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             userScrollEnabled = false
         ) {
             items(keys) { key ->
@@ -375,7 +336,7 @@ private fun CalculatorScreen(
                         }
                     },
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.height(62.dp),
+                    modifier = Modifier.height(72.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = when {
                             key == "=" -> MaterialTheme.colorScheme.primary
@@ -388,7 +349,7 @@ private fun CalculatorScreen(
                             else -> MaterialTheme.colorScheme.onSurface
                         }
                     )
-                ) { Text(key, fontSize = 21.sp, fontWeight = if (operator || key == "=") FontWeight.Bold else FontWeight.Medium) }
+                ) { Text(key, fontSize = 24.sp, fontWeight = if (operator || key == "=") FontWeight.Bold else FontWeight.Medium) }
             }
         }
     }
@@ -397,37 +358,64 @@ private fun CalculatorScreen(
 @Composable
 private fun CurrencyScreen(
     preferences: AppPreferences,
-    onRecord: (ToolId, String, String) -> Unit
+    onRecord: (ToolId, String, String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     var amount by remember { mutableStateOf("1") }
-    var rate by remember { mutableStateOf(preferences.exchangeRate.toPlainString()) }
     var source by remember { mutableStateOf(preferences.sourceCurrency) }
     var target by remember { mutableStateOf(preferences.targetCurrency) }
-    val currencies = listOf("USD", "EUR", "MXN", "COP", "ARS", "CLP", "PEN", "GBP", "JPY", "BRL", "CAD")
+    var rates by remember { mutableStateOf<Map<String, BigDecimal>>(emptyMap()) }
+    var rateDate by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var refresh by remember { mutableStateOf(0) }
+    val currencies = listOf(
+        "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP",
+        "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR",
+        "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR"
+    )
+
+    LaunchedEffect(source, refresh) {
+        loading = true
+        runCatching { ExchangeRateService.latest(source) }
+            .onSuccess {
+                rates = it.rates
+                rateDate = it.date
+                loading = false
+                preferences.sourceCurrency = source
+            }
+            .onFailure {
+                loading = false
+                onMessage("Sin conexión. No se pudieron actualizar las tasas.")
+            }
+    }
 
     val amountValue = amount.toBigDecimalOrNull()
-    val rateValue = rate.toBigDecimalOrNull()
+    val rateValue = rates[target]
     val result = if (amountValue != null && rateValue != null && rateValue > BigDecimal.ZERO) amountValue.multiply(rateValue) else null
 
-    ToolPage("Conversión de divisas", "Tasa manual sin conexión. Guarda el valor del proveedor que prefieras.") {
+    ToolPage("Conversión de divisas", "Tasas del día consultadas al abrir o actualizar la pantalla.") {
         NumericField(amount, "Importe en $source") { amount = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DropdownField(currencies, source, "Desde", Modifier.weight(1f)) { source = it }
             TextButton(onClick = { val old = source; source = target; target = old }) { Text("⇄") }
             DropdownField(currencies, target, "Hacia", Modifier.weight(1f)) { target = it }
         }
-        NumericField(rate, "1 $source equivale a $target") {
-            rate = it
-            it.toBigDecimalOrNull()
-                ?.takeIf { value -> value > BigDecimal.ZERO }
-                ?.let { value -> preferences.exchangeRate = value }
+        if (loading) {
+            Text("Buscando tasas actualizadas…")
+        } else {
+            InfoRow("1 $source", rateValue?.let { "${format(it, preferences)} $target" } ?: "Tasa no disponible")
+            InfoRow("Fecha de referencia", rateDate.ifBlank { "Sin datos" })
         }
-        ResultCard(result?.let { format(it, preferences) + " $target" } ?: "Tasa no válida")
+        ResultCard(result?.let { format(it, preferences) + " $target" } ?: "Esperando tasa")
+        OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (loading) "Actualizando…" else "Actualizar tasas del día")
+        }
         Button(
             onClick = {
                 preferences.sourceCurrency = source
                 preferences.targetCurrency = target
-                result?.let { onRecord(ToolId.CURRENCY, "$amount $source × $rate", "${format(it, preferences)} $target") }
+                rateValue?.let { preferences.exchangeRate = it }
+                result?.let { onRecord(ToolId.CURRENCY, "$amount $source → $target", "${format(it, preferences)} $target") }
             },
             modifier = Modifier.fillMaxWidth()
         ) { Text("Guardar en historial") }
@@ -520,6 +508,11 @@ private fun UnitsScreen(
     var from by remember { mutableStateOf(category.units[0]) }
     var to by remember { mutableStateOf(category.units[2]) }
     var amount by remember { mutableStateOf("1") }
+    var categorySearch by remember { mutableStateOf("") }
+    val matchingCategories = UnitCatalog.categories.filter {
+        it.name.contains(categorySearch, true) ||
+            it.units.any { unit -> unit.name.contains(categorySearch, true) || unit.symbol.contains(categorySearch, true) }
+    }
 
     fun setCategory(next: UnitCategory) {
         category = next
@@ -531,7 +524,24 @@ private fun UnitsScreen(
         CalculatorEngine.convertUnit(it, from.factor, to.factor, from.offset, to.offset)
     }
     ToolPage("Conversor de unidades", category.name) {
-        DropdownField(UnitCatalog.categories, category, "Categoría", itemLabel = { it.name }) { setCategory(it) }
+        OutlinedTextField(
+            value = categorySearch,
+            onValueChange = { categorySearch = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Buscar categoría o unidad") },
+            placeholder = { Text("Área, masa, energía…") }
+        )
+        if (matchingCategories.isEmpty()) {
+            Text("No se encontró esa categoría.", color = MaterialTheme.colorScheme.error)
+        } else {
+            DropdownField(
+                matchingCategories,
+                category,
+                "Categoría (${matchingCategories.size})",
+                itemLabel = { it.name }
+            ) { setCategory(it) }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             DropdownField(category.units, from, "Desde", Modifier.weight(1f), { "${it.name} (${it.symbol})" }) { from = it }
             TextButton(onClick = { val old = from; from = to; to = old }) { Text("⇄") }
@@ -551,15 +561,15 @@ private fun UnitsScreen(
 }
 
 @Composable
-private fun HistoryScreen(history: List<HistoryItem>, onClear: () -> Unit) {
+private fun HistoryScreen(tool: ToolId, history: List<HistoryItem>, onClear: () -> Unit) {
     if (history.isEmpty()) {
         Column(
             Modifier.fillMaxSize().padding(32.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("Historial vacío", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Los cálculos guardados aparecerán aquí.", textAlign = TextAlign.Center)
+            Text("Sin historial en ${tool.title}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Este historial solo guarda operaciones de ${tool.title}.", textAlign = TextAlign.Center)
         }
         return
     }
@@ -573,18 +583,31 @@ private fun HistoryScreen(history: List<HistoryItem>, onClear: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(history, key = { it.id }) { item ->
+                val calculatorValues = Regex("[+−×÷]").split(item.expression)
+                    .filter { it.isNotBlank() }
+                val valueCount = if (tool == ToolId.CALCULATOR) calculatorValues.size else 1
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(item.tool.title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (tool == ToolId.CALCULATOR) "$valueCount valores" else tool.title,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text(
                                 DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.createdAt)),
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        Text(item.expression, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(item.result, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text("${item.expression} = ${item.result}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        if (tool == ToolId.CALCULATOR) {
+                            Text(
+                                "$valueCount valores: ${calculatorValues.joinToString(" + ")}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 }
             }
@@ -610,7 +633,7 @@ private fun SettingsScreen(
     ToolPage("Personalización", "Los cambios se guardan automáticamente en este dispositivo.") {
         SectionTitle("Al abrir CalcSphere")
         DropdownField(
-            mainTools.filter { it != ToolId.HISTORY },
+            mainTools,
             startTool,
             "Calculadora inicial",
             itemLabel = { it.title }
@@ -668,7 +691,7 @@ private fun AboutScreen() {
     val context = LocalContext.current
     ToolPage("CalcSphere", "Calcula, convierte y controla tus resultados desde una sola app.") {
         Text(
-            "CalcSphere es una calculadora Android rápida, privada y modular. El historial, las preferencias y las tasas configuradas permanecen en tu dispositivo; no se envían datos a servidores.",
+            "CalcSphere es una calculadora Android rápida, privada y modular. El historial y las preferencias permanecen en tu dispositivo. Al consultar divisas solo se solicita la moneda base al proveedor de tasas; nunca se envía el importe.",
             style = MaterialTheme.typography.bodyLarge
         )
         InfoRow("Versión", BuildConfig.VERSION_NAME)

@@ -46,8 +46,8 @@ class AppPreferences(context: Context) {
         get() = preferences.getString("target_currency", "EUR").orEmpty()
         set(value) = preferences.edit().putString("target_currency", value).apply()
 
-    fun history(): List<HistoryItem> {
-        val encoded = preferences.getString("history", "").orEmpty()
+    fun history(tool: ToolId): List<HistoryItem> {
+        val encoded = preferences.getString("history_${tool.name}", "").orEmpty()
         if (encoded.isBlank()) return emptyList()
         return encoded.split("␞").mapNotNull { row ->
             val parts = row.split("␟")
@@ -64,7 +64,7 @@ class AppPreferences(context: Context) {
         }
     }
 
-    fun saveHistory(items: List<HistoryItem>) {
+    fun saveHistory(tool: ToolId, items: List<HistoryItem>) {
         val encoded = items.take(100).joinToString("␞") { item ->
             listOf(
                 item.id.toString(),
@@ -74,6 +74,6 @@ class AppPreferences(context: Context) {
                 item.createdAt.toString()
             ).joinToString("␟")
         }
-        preferences.edit().putString("history", encoded).apply()
+        preferences.edit().putString("history_${tool.name}", encoded).apply()
     }
 }
