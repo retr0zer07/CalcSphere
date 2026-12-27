@@ -52,6 +52,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -158,7 +161,12 @@ fun CalcSphereApp(
                         },
                         actions = {
                             if (currentTool in mainTools) {
-                                TextButton(onClick = { showingHistory = !showingHistory }) {
+                                FilledTonalButton(
+                                    onClick = { showingHistory = !showingHistory },
+                                    contentPadding = PaddingValues(horizontal = 12.dp)
+                                ) {
+                                    Text(if (showingHistory) "←" else "◷", fontSize = 19.sp)
+                                    Spacer(Modifier.width(4.dp))
                                     Text(if (showingHistory) "Volver" else "Historial")
                                 }
                             }
@@ -207,35 +215,44 @@ fun CalcSphereApp(
 
 @Composable
 private fun AppDrawer(currentTool: ToolId, onToolSelected: (ToolId) -> Unit) {
-    Column(Modifier.padding(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) { Text("±", color = MaterialTheme.colorScheme.onPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("CalcSphere", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Una esfera de herramientas", style = MaterialTheme.typography.bodySmall)
+                Text("CalcSphere", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
+                Text("Calcula todo en un lugar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         HorizontalDivider()
         Spacer(Modifier.height(8.dp))
         mainTools.forEach { tool ->
-                NavigationDrawerItem(
-                    label = { Text(tool.title) },
-                    selected = currentTool == tool,
-                    onClick = { onToolSelected(tool) },
-                    modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                )
-            }
+            NavigationDrawerItem(
+                label = {
+                    Column {
+                        Text(tool.title, fontWeight = FontWeight.SemiBold)
+                        Text(tool.subtitle, style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                icon = { Text(tool.symbol, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+                selected = currentTool == tool,
+                onClick = { onToolSelected(tool) },
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                shape = RoundedCornerShape(18.dp)
+            )
+        }
         Spacer(Modifier.weight(1f))
         listOf(ToolId.SETTINGS, ToolId.ABOUT).forEach { tool ->
             NavigationDrawerItem(
                 label = { Text(tool.title) },
+                icon = { Text(tool.symbol, fontSize = 18.sp) },
                 selected = currentTool == tool,
                 onClick = { onToolSelected(tool) },
-                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
+                shape = RoundedCornerShape(18.dp)
             )
         }
     }
@@ -246,47 +263,65 @@ private fun CalculatorScreen(
     preferences: AppPreferences,
     onRecord: (ToolId, String, String) -> Unit
 ) {
-    var expression by remember { mutableStateOf("") }
+    var expression by remember { mutableStateOf(TextFieldValue("")) }
     var error by remember { mutableStateOf<String?>(null) }
-    val preview = remember(expression) {
-        runCatching { CalculatorEngine.evaluate(expression) }.getOrNull()
+    val preview = remember(expression.text) {
+        runCatching { CalculatorEngine.evaluate(expression.text) }.getOrNull()
     }
     val operators = listOf('+', '−', '×', '÷')
 
+    fun replaceSelection(newValue: String) {
+        val range = expression.selection
+        val start = minOf(range.start, expression.text.length)
+        val end = minOf(range.end, expression.text.length)
+        val text = expression.text.replaceRange(start, end, newValue)
+        expression = TextFieldValue(text, TextRange(start + newValue.length))
+    }
+
     fun append(value: String) {
         error = null
-        expression = when (value) {
-            "±" -> if (expression.startsWith("-")) expression.drop(1) else if (expression.isNotBlank()) "-($expression)" else "-"
-            "%" -> if (expression.isNotEmpty()) "$expression%" else expression
+        val text = expression.text
+        when (value) {
+            "±" -> {
+                val updated = if (text.startsWith("-")) text.drop(1) else if (text.isNotBlank()) "-($text)" else "-"
+                expression = TextFieldValue(updated, TextRange(updated.length))
+            }
+            "%" -> if (text.isNotEmpty()) replaceSelection(value)
             in operators.map(Char::toString) -> {
-                if (expression.isEmpty()) {
-                    if (value == "−") value else expression
-                } else if (expression.last() in operators) {
-                    expression.dropLast(1) + value
+                val cursor = expression.selection.end.coerceIn(0, text.length)
+                if (cursor == 0) {
+                    if (value == "−") replaceSelection(value)
+                } else if (text[cursor - 1] in operators) {
+                    expression = TextFieldValue(
+                        text.substring(0, cursor - 1) + value + text.substring(cursor),
+                        TextRange(cursor)
+                    )
                 } else {
-                    expression + value
+                    replaceSelection(value)
                 }
             }
             "." -> {
-                val currentNumber = expression.takeLastWhile { it.isDigit() || it == '.' }
-                if ('.' in currentNumber) expression else expression + value
+                val cursor = expression.selection.end.coerceIn(0, text.length)
+                val currentNumber = text.take(cursor).takeLastWhile { it.isDigit() || it == '.' }
+                if ('.' !in currentNumber) replaceSelection(value)
             }
-            else -> expression + value
+            else -> replaceSelection(value)
         }
     }
 
     fun clear() {
-        expression = ""
+        expression = TextFieldValue("")
         error = null
     }
 
     fun calculate() {
-        if (expression.isBlank()) return
-        runCatching { CalculatorEngine.evaluate(expression) }
+        if (expression.text.isBlank()) return
+        runCatching { CalculatorEngine.evaluate(expression.text) }
             .onSuccess {
                 val formatted = format(it, preferences)
-                onRecord(ToolId.CALCULATOR, expression, formatted)
-                expression = formatted.replace(",", "")
+                onRecord(ToolId.CALCULATOR, expression.text, formatted)
+                val result = formatted.replace(",", "")
+                expression = TextFieldValue(result, TextRange(result.length))
                 error = null
             }
             .onFailure { error = it.message ?: "Operación no válida" }
@@ -296,13 +331,33 @@ private fun CalculatorScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ElevatedCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.End) {
-                Text(expression.ifBlank { "0" }, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalAlignment = Alignment.End) {
+                OutlinedTextField(
+                    value = expression,
+                    onValueChange = {
+                        expression = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.End),
+                    singleLine = true,
+                    placeholder = { Text("0", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End) },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedIndicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+                        unfocusedIndicatorColor = MaterialTheme.colorScheme.outline.copy(alpha = 0f)
+                    )
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     preview?.let { format(it, preferences) } ?: error ?: "",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.End,
                     color = error?.let { MaterialTheme.colorScheme.error } ?: MaterialTheme.colorScheme.primary
@@ -329,14 +384,27 @@ private fun CalculatorScreen(
                     onClick = {
                         when (key) {
                             "C" -> clear()
-                            "⌫" -> expression = expression.dropLast(1)
-                            "()" -> expression += if (expression.count { it == '(' } > expression.count { it == ')' }) ")" else "("
+                            "⌫" -> {
+                                val range = expression.selection
+                                if (!range.collapsed) {
+                                    replaceSelection("")
+                                } else if (range.end > 0) {
+                                    val end = range.end
+                                    expression = TextFieldValue(
+                                        expression.text.removeRange(end - 1, end),
+                                        TextRange(end - 1)
+                                    )
+                                }
+                            }
+                            "()" -> replaceSelection(
+                                if (expression.text.count { it == '(' } > expression.text.count { it == ')' }) ")" else "("
+                            )
                             "=" -> calculate()
                             else -> append(key)
                         }
                     },
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.height(72.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.height(76.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = when {
                             key == "=" -> MaterialTheme.colorScheme.primary
@@ -752,11 +820,12 @@ private fun NumericField(value: String, label: String, onValue: (String) -> Unit
 private fun ResultCard(result: String, label: String = "Resultado") {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
     ) {
         Column(Modifier.padding(20.dp)) {
             Text(label.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(result, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(result, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
         }
     }
 }

@@ -5,13 +5,14 @@ Calculadora Android nativa, rápida y personalizable construida con Kotlin y Jet
 ## Funciones
 
 - Calculadora con operaciones, paréntesis, porcentajes y teclado táctil.
+- Display editable con cursor para insertar o borrar en cualquier posición.
 - Historial independiente por módulo, de hasta 100 resultados en cada uno.
 - Conversión de 30 divisas con la tasa diaria más reciente.
 - IVA: añadir o desglosar.
 - Conversión entre binario, octal, decimal y hexadecimal.
 - Conversión de área, volumen, masa, longitud, tiempo, temperatura, fuerza,
   energía, potencia, presión, velocidad y tamaño de datos.
-- Búsqueda global y menú lateral.
+- Búsqueda de categorías dentro de Unidades y menú lateral visual.
 - Herramienta inicial configurable, precisión decimal, separadores, notación
   científica, tema oscuro, color de acento y pantalla siempre encendida.
 - Sin anuncios ni telemetría. Solo Divisas usa Internet para solicitar tasas.

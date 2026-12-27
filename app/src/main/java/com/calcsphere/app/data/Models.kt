@@ -2,14 +2,14 @@ package com.calcsphere.app.data
 
 import java.math.BigDecimal
 
-enum class ToolId(val title: String, val keywords: String) {
-    CALCULATOR("Calculadora", "sumar restar multiplicar dividir totales"),
-    CURRENCY("Divisas", "moneda cambio dólar euro peso"),
-    VAT("IVA", "impuesto porcentaje precio"),
-    HEX("Hexadecimal", "binario decimal octal base programador"),
-    UNITS("Unidades", "conversión longitud masa área volumen tiempo"),
-    SETTINGS("Ajustes", "inicio formato pantalla tema preferencias"),
-    ABOUT("Acerca de", "información licencia compartir MIT");
+enum class ToolId(val title: String, val subtitle: String, val symbol: String, val keywords: String) {
+    CALCULATOR("Calculadora", "Operaciones rápidas", "⌁", "sumar restar multiplicar dividir totales"),
+    CURRENCY("Divisas", "Tasas del día", "$", "moneda cambio dólar euro peso"),
+    VAT("IVA", "Añadir o quitar impuesto", "%", "impuesto porcentaje precio"),
+    HEX("Hexadecimal", "Bases y programación", "#", "binario decimal octal base programador"),
+    UNITS("Unidades", "Conversores cotidianos", "↔", "conversión longitud masa área volumen tiempo"),
+    SETTINGS("Ajustes", "Personaliza CalcSphere", "⚙", "inicio formato pantalla tema preferencias"),
+    ABOUT("Acerca de", "Información y licencia", "ⓘ", "información licencia compartir MIT");
 
     companion object {
         fun fromStorage(value: String): ToolId =
