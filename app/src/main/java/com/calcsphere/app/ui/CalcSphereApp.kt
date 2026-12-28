@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,8 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +57,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CurrencyExchange
 import androidx.compose.material.icons.outlined.History
@@ -89,6 +89,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.calcsphere.app.BuildConfig
 import com.calcsphere.app.data.AppPreferences
 import com.calcsphere.app.data.ExchangeRateService
@@ -165,21 +166,28 @@ fun CalcSphereApp(
                         },
                         navigationIcon = {
                             IconButton(onClick = {
-                                scope.launch {
-                                    if (drawerState.isClosed) drawerState.open() else drawerState.close()
+                                if (showingHistory) {
+                                    showingHistory = false
+                                } else {
+                                    scope.launch {
+                                        if (drawerState.isClosed) drawerState.open() else drawerState.close()
+                                    }
                                 }
                             }) {
-                                Icon(Icons.Outlined.Menu, contentDescription = "Abrir menú")
+                                Icon(
+                                    if (showingHistory) Icons.Outlined.Close else Icons.Outlined.Menu,
+                                    contentDescription = if (showingHistory) "Cerrar historial" else "Abrir menú"
+                                )
                             }
                         },
                         actions = {
-                            if (currentTool in mainTools) {
+                            if (currentTool in mainTools && !showingHistory) {
                                 IconButton(
-                                    onClick = { showingHistory = !showingHistory }
+                                    onClick = { showingHistory = true }
                                 ) {
                                     Icon(
-                                        if (showingHistory) Icons.Outlined.Menu else Icons.Outlined.History,
-                                        contentDescription = if (showingHistory) "Volver" else "Historial"
+                                        Icons.Outlined.History,
+                                        contentDescription = "Historial"
                                     )
                                 }
                             }
@@ -990,15 +998,59 @@ private fun <T> GenericDropdownField(
             shape = RoundedCornerShape(20.dp),
             trailingIcon = { Text("▾") }
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            items.forEach { item ->
-                DropdownMenuItem(
-                    text = { Text(itemLabel(item)) },
-                    onClick = {
-                        onSelected(item)
-                        expanded = false
+        if (expanded) {
+            Dialog(onDismissRequest = { expanded = false }) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                            IconButton(onClick = { expanded = false }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                            }
+                        }
+                        HorizontalDivider()
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 480.dp),
+                            contentPadding = PaddingValues(vertical = 6.dp)
+                        ) {
+                            items(items) { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onSelected(item)
+                                            expanded = false
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        itemLabel(item),
+                                        modifier = Modifier.weight(1f),
+                                        fontWeight = if (item == selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (item == selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    if (item == selected) Text("✓", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
                     }
-                )
+                }
             }
         }
     }
