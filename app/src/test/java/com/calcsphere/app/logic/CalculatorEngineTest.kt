@@ -1,6 +1,7 @@
 package com.calcsphere.app.logic
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +18,14 @@ class CalculatorEngineTest {
     fun `supports unary signs and percentages`() {
         assertEquals(BigDecimal("7.5"), CalculatorEngine.evaluate("-2.5 + 10"))
         assertEquals(BigDecimal("0.16"), CalculatorEngine.evaluate("16%"))
+    }
+
+    @Test
+    fun `counts values regardless of signs and parentheses`() {
+        assertEquals(3, CalculatorEngine.countValues("-2.5 + (10 − 3)"))
+        assertEquals(2, CalculatorEngine.countValues("1,5-.5"))
+        assertTrue(CalculatorEngine.hasOperation("16%"))
+        assertFalse(CalculatorEngine.hasOperation("-8"))
     }
 
     @Test

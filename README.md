@@ -6,8 +6,9 @@ Calculadora Android nativa, rápida y personalizable construida con Kotlin y Jet
 
 - Calculadora con operaciones, paréntesis, porcentajes y teclado táctil.
 - Display editable con cursor para insertar o borrar en cualquier posición.
-- Historial independiente por módulo, de hasta 100 resultados en cada uno.
-- Conversión de 30 divisas con la tasa diaria más reciente.
+- Historial independiente por módulo, de hasta 100 resultados en cada uno, además
+  de los fijados. Cada resultado admite un título y el borrado pide confirmación.
+- Conversión de 161 divisas, con buscador y la tasa diaria más reciente.
 - IVA: añadir o desglosar.
 - Conversión entre binario, octal, decimal y hexadecimal.
 - Conversión de área, volumen, masa, longitud, tiempo, temperatura, fuerza,
@@ -55,8 +56,8 @@ valida las pruebas y el ensamblado con cada push o pull request.
 ## Privacidad
 
 CalcSphere guarda cada historial y las preferencias en almacenamiento privado
-de la app. En Divisas se envía únicamente la moneda base a Frankfurter para
-obtener las tasas; el importe, los cálculos y el historial no se envían.
+de la app. En Divisas se descarga la tabla completa de tasas de Frankfurter; las
+monedas elegidas, el importe, los cálculos y el historial no se envían.
 
 ## Licencia
 

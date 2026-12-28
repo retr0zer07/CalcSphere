@@ -1,6 +1,7 @@
 package com.calcsphere.app.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,15 +22,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -57,13 +63,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CurrencyExchange
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Percent
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Straighten
@@ -75,16 +85,24 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -92,18 +110,27 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.calcsphere.app.BuildConfig
 import com.calcsphere.app.data.AppPreferences
+import com.calcsphere.app.data.CurrencyCatalog
 import com.calcsphere.app.data.ExchangeRateService
+import com.calcsphere.app.data.ExchangeRates
 import com.calcsphere.app.data.HistoryItem
+import com.calcsphere.app.data.HistoryRules
 import com.calcsphere.app.data.ToolId
 import com.calcsphere.app.data.UnitCatalog
 import com.calcsphere.app.data.UnitCategory
 import com.calcsphere.app.logic.CalculatorEngine
 import com.calcsphere.app.logic.NumberFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.text.DateFormat
+import java.text.Normalizer
 import java.util.Date
+import kotlin.math.roundToInt
+
+private const val MAX_TITLE_LENGTH = 60
+private const val SEARCHABLE_FROM = 16
 
 private val mainTools = listOf(
     ToolId.CALCULATOR,
@@ -121,8 +148,8 @@ fun CalcSphereApp(
     onAccentChanged: (Int) -> Unit,
     onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
-    var currentTool by remember { mutableStateOf(preferences.startTool) }
-    var showingHistory by remember { mutableStateOf(false) }
+    var currentTool by rememberSaveable { mutableStateOf(preferences.startTool) }
+    var showingHistory by rememberSaveable { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val histories = remember {
         mutableStateMapOf<ToolId, List<HistoryItem>>().apply {
@@ -132,14 +159,20 @@ fun CalcSphereApp(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    val toolStates = rememberSaveableStateHolder()
+
+    fun updateHistory(tool: ToolId, items: List<HistoryItem>) {
+        histories[tool] = items
+        preferences.saveHistory(tool, items)
+    }
+
     fun record(tool: ToolId, expression: String, result: String) {
         if (expression.isBlank() || result.isBlank()) return
-        val updated = listOf(HistoryItem(System.currentTimeMillis(), tool, expression, result)) +
-            histories[tool].orEmpty()
-        val limited = updated.take(100)
-        histories[tool] = limited
-        preferences.saveHistory(tool, limited)
+        updateHistory(tool, HistoryRules.add(histories[tool].orEmpty(), tool, expression, result))
     }
+
+    BackHandler(enabled = showingHistory) { showingHistory = false }
+    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -202,31 +235,41 @@ fun CalcSphereApp(
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 if (showingHistory && currentTool in mainTools) {
-                    HistoryScreen(currentTool, histories[currentTool].orEmpty()) {
-                        histories[currentTool] = emptyList()
-                        preferences.saveHistory(currentTool, emptyList())
-                    }
+                    val items = histories[currentTool].orEmpty()
+                    HistoryScreen(
+                        tool = currentTool,
+                        history = items,
+                        onTogglePinned = { updateHistory(currentTool, HistoryRules.togglePinned(items, it.id)) },
+                        onRename = { item, title ->
+                            updateHistory(currentTool, HistoryRules.rename(items, item.id, title))
+                        },
+                        onClear = { includePinned ->
+                            updateHistory(currentTool, HistoryRules.clear(items, includePinned))
+                        }
+                    )
                 } else {
-                    when (currentTool) {
-                        ToolId.CALCULATOR -> CalculatorScreen(
-                            preferences = preferences,
-                            onRecord = ::record
-                        )
-                        ToolId.CURRENCY -> CurrencyScreen(
-                            preferences,
-                            ::record,
-                            onMessage = { scope.launch { snackbar.showSnackbar(it) } }
-                        )
-                        ToolId.VAT -> VatScreen(preferences, ::record)
-                        ToolId.HEX -> HexScreen(::record)
-                        ToolId.UNITS -> UnitsScreen(preferences, ::record)
-                        ToolId.SETTINGS -> SettingsScreen(
-                            preferences,
-                            onThemeChanged,
-                            onAccentChanged,
-                            onKeepScreenOnChanged
-                        )
-                        ToolId.ABOUT -> AboutScreen()
+                    toolStates.SaveableStateProvider(currentTool.name) {
+                        when (currentTool) {
+                            ToolId.CALCULATOR -> CalculatorScreen(
+                                preferences = preferences,
+                                onRecord = ::record
+                            )
+                            ToolId.CURRENCY -> CurrencyScreen(
+                                preferences,
+                                ::record,
+                                onMessage = { scope.launch { snackbar.showSnackbar(it) } }
+                            )
+                            ToolId.VAT -> VatScreen(preferences, ::record)
+                            ToolId.HEX -> HexScreen(::record)
+                            ToolId.UNITS -> UnitsScreen(preferences, ::record)
+                            ToolId.SETTINGS -> SettingsScreen(
+                                preferences,
+                                onThemeChanged,
+                                onAccentChanged,
+                                onKeepScreenOnChanged
+                            )
+                            ToolId.ABOUT -> AboutScreen()
+                        }
                     }
                 }
             }
@@ -280,11 +323,11 @@ private fun AppDrawer(currentTool: ToolId, onToolSelected: (ToolId) -> Unit) {
 }
 
 private fun toolIcon(tool: ToolId): ImageVector = when (tool) {
-    ToolId.CALCULATOR -> Icons.Outlined.Straighten
+    ToolId.CALCULATOR -> Icons.Outlined.Calculate
     ToolId.CURRENCY -> Icons.Outlined.CurrencyExchange
     ToolId.VAT -> Icons.Outlined.Percent
     ToolId.HEX -> Icons.Outlined.Code
-    ToolId.UNITS -> Icons.Outlined.SwapHoriz
+    ToolId.UNITS -> Icons.Outlined.Straighten
     ToolId.SETTINGS -> Icons.Outlined.Settings
     ToolId.ABOUT -> Icons.Outlined.Info
 }
@@ -294,7 +337,7 @@ private fun CalculatorScreen(
     preferences: AppPreferences,
     onRecord: (ToolId, String, String) -> Unit
 ) {
-    var expression by remember { mutableStateOf(TextFieldValue("")) }
+    var expression by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var error by remember { mutableStateOf<String?>(null) }
     val preview = remember(expression.text) {
         runCatching { CalculatorEngine.evaluate(expression.text) }.getOrNull()
@@ -349,9 +392,11 @@ private fun CalculatorScreen(
         if (expression.text.isBlank()) return
         runCatching { CalculatorEngine.evaluate(expression.text) }
             .onSuccess {
-                val formatted = format(it, preferences)
-                onRecord(ToolId.CALCULATOR, expression.text, formatted)
-                val result = formatted.replace(",", "")
+                if (CalculatorEngine.hasOperation(expression.text)) {
+                    onRecord(ToolId.CALCULATOR, expression.text, format(it, preferences))
+                }
+                // Sin separadores ni notación científica para poder seguir operando con el resultado.
+                val result = NumberFormatter.format(it, preferences.decimalPlaces, grouping = false, scientific = false)
                 expression = TextFieldValue(result, TextRange(result.length))
                 error = null
             }
@@ -485,57 +530,69 @@ private fun CurrencyScreen(
     onRecord: (ToolId, String, String) -> Unit,
     onMessage: (String) -> Unit
 ) {
-    var amount by remember { mutableStateOf("1") }
+    var amount by rememberSaveable { mutableStateOf("1") }
     var source by remember { mutableStateOf(preferences.sourceCurrency) }
     var target by remember { mutableStateOf(preferences.targetCurrency) }
-    var rates by remember { mutableStateOf<Map<String, BigDecimal>>(emptyMap()) }
-    var rateDate by remember { mutableStateOf("") }
+    var rates by remember { mutableStateOf<ExchangeRates?>(null) }
     var loading by remember { mutableStateOf(true) }
     var refresh by remember { mutableStateOf(0) }
-    val currencies = listOf(
-        "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP",
-        "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR",
-        "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR"
-    )
 
-    LaunchedEffect(source, refresh) {
-        loading = true
-        runCatching { ExchangeRateService.latest(source) }
-            .onSuccess {
-                rates = it.rates
-                rateDate = it.date
-                loading = false
-                preferences.sourceCurrency = source
-            }
-            .onFailure {
-                loading = false
-                onMessage("Sin conexión. No se pudieron actualizar las tasas.")
-            }
+    fun select(newSource: String, newTarget: String) {
+        source = newSource
+        target = newTarget
+        preferences.sourceCurrency = newSource
+        preferences.targetCurrency = newTarget
     }
 
-    val amountValue = amount.toBigDecimalOrNull()
-    val rateValue = rates[target]
-    val result = if (amountValue != null && rateValue != null && rateValue > BigDecimal.ZERO) amountValue.multiply(rateValue) else null
+    LaunchedEffect(refresh) {
+        loading = true
+        try {
+            rates = ExchangeRateService.latest()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            onMessage("No se pudieron actualizar las tasas. Revisa tu conexión.")
+        }
+        loading = false
+    }
+
+    val rate = rates?.between(source, target)
+    val result = rate?.let { amount.toBigDecimalOrNull()?.multiply(it.value) }
+    val rateText = rate?.let {
+        val decimals = maxOf(preferences.decimalPlaces, 8)
+        NumberFormatter.format(it.value, decimals, preferences.grouping, preferences.scientific)
+    }
 
     ToolPage("Conversión de divisas", "Tasas del día consultadas al abrir o actualizar la pantalla.") {
         NumericField(amount, "Importe en $source") { amount = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DropdownField(currencies, source, "Desde", Modifier.weight(1f)) { source = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            DropdownField(
+                CurrencyCatalog.codes, source, "Desde", Modifier.weight(1f), CurrencyCatalog::label, { it }
+            ) { select(it, target) }
             FilledTonalButton(
-                onClick = { val old = source; source = target; target = old },
+                onClick = { select(target, source) },
                 modifier = Modifier.size(48.dp),
                 shape = CircleShape,
                 contentPadding = PaddingValues(0.dp)
             ) { Icon(Icons.Outlined.SwapHoriz, contentDescription = "Intercambiar monedas") }
-            DropdownField(currencies, target, "Hacia", Modifier.weight(1f)) { target = it }
+            DropdownField(
+                CurrencyCatalog.codes, target, "Hacia", Modifier.weight(1f), CurrencyCatalog::label, { it }
+            ) { select(source, it) }
         }
-        if (loading) {
+        if (loading && rates == null) {
             Text("Buscando tasas actualizadas…")
         } else {
-            InfoRow("1 $source", rateValue?.let { "${format(it, preferences)} $target" } ?: "Tasa no disponible")
-            InfoRow("Fecha de referencia", rateDate.ifBlank { "Sin datos" })
+            InfoRow("1 $source", rateText?.let { "$it $target" } ?: "Tasa no disponible")
+            InfoRow("Fecha de referencia", rate?.date ?: "Sin datos")
         }
-        ResultCard(result?.let { format(it, preferences) + " $target" } ?: "Esperando tasa")
+        ResultCard(
+            when {
+                result != null -> "${format(result, preferences)} $target"
+                rate != null -> "Importe no válido"
+                loading -> "Esperando tasa"
+                else -> "Tasa no disponible"
+            }
+        )
         OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.Refresh, contentDescription = null)
             Spacer(Modifier.width(8.dp))
@@ -543,9 +600,6 @@ private fun CurrencyScreen(
         }
         Button(
             onClick = {
-                preferences.sourceCurrency = source
-                preferences.targetCurrency = target
-                rateValue?.let { preferences.exchangeRate = it }
                 result?.let { onRecord(ToolId.CURRENCY, "$amount $source → $target", "${format(it, preferences)} $target") }
             },
             modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -559,9 +613,9 @@ private fun VatScreen(
     preferences: AppPreferences,
     onRecord: (ToolId, String, String) -> Unit
 ) {
-    var amountText by remember { mutableStateOf("100") }
-    var vatText by remember { mutableStateOf("16") }
-    var removing by remember { mutableStateOf(false) }
+    var amountText by rememberSaveable { mutableStateOf("100") }
+    var vatText by rememberSaveable { mutableStateOf("16") }
+    var removing by rememberSaveable { mutableStateOf(false) }
     val amount = amountText.toBigDecimalOrNull()
     val vat = vatText.toBigDecimalOrNull()
     val result = if (amount != null && vat != null && vat >= BigDecimal.ZERO) {
@@ -593,8 +647,8 @@ private fun VatScreen(
 
 @Composable
 private fun HexScreen(onRecord: (ToolId, String, String) -> Unit) {
-    var value by remember { mutableStateOf("255") }
-    var base by remember { mutableStateOf(10) }
+    var value by rememberSaveable { mutableStateOf("255") }
+    var base by rememberSaveable { mutableStateOf(10) }
     var error by remember { mutableStateOf<String?>(null) }
     val integer = runCatching { BigInteger(value, base) }.getOrNull()
 
@@ -638,20 +692,24 @@ private fun UnitsScreen(
     preferences: AppPreferences,
     onRecord: (ToolId, String, String) -> Unit
 ) {
-    var category by remember { mutableStateOf(UnitCatalog.categories[3]) }
-    var from by remember { mutableStateOf(category.units[0]) }
-    var to by remember { mutableStateOf(category.units[2]) }
-    var amount by remember { mutableStateOf("1") }
-    var categorySearch by remember { mutableStateOf("") }
+    var categoryId by rememberSaveable { mutableStateOf("length") }
+    var fromId by rememberSaveable { mutableStateOf("mm") }
+    var toId by rememberSaveable { mutableStateOf("m") }
+    var amount by rememberSaveable { mutableStateOf("1") }
+    var categorySearch by rememberSaveable { mutableStateOf("") }
+    val category = UnitCatalog.categories.first { it.id == categoryId }
+    val from = category.units.first { it.id == fromId }
+    val to = category.units.first { it.id == toId }
     val matchingCategories = UnitCatalog.categories.filter {
         it.name.contains(categorySearch, true) ||
             it.units.any { unit -> unit.name.contains(categorySearch, true) || unit.symbol.contains(categorySearch, true) }
     }
 
     fun setCategory(next: UnitCategory) {
-        category = next
-        from = next.units.first()
-        to = next.units.getOrElse(1) { next.units.first() }
+        if (next.id == categoryId) return
+        categoryId = next.id
+        fromId = next.units.first().id
+        toId = next.units[1].id
     }
 
     val result = amount.toBigDecimalOrNull()?.let {
@@ -678,14 +736,14 @@ private fun UnitsScreen(
             ) { setCategory(it) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DropdownField(category.units, from, "Desde", Modifier.weight(1f), { "${it.name} (${it.symbol})" }) { from = it }
+            DropdownField(category.units, from, "Desde", Modifier.weight(1f), { "${it.name} (${it.symbol})" }) { fromId = it.id }
             FilledTonalButton(
-                onClick = { val old = from; from = to; to = old },
+                onClick = { fromId = to.id; toId = from.id },
                 modifier = Modifier.size(48.dp),
                 shape = CircleShape,
                 contentPadding = PaddingValues(0.dp)
             ) { Icon(Icons.Outlined.SwapHoriz, contentDescription = "Intercambiar unidades") }
-            DropdownField(category.units, to, "Hacia", Modifier.weight(1f), { "${it.name} (${it.symbol})" }) { to = it }
+            DropdownField(category.units, to, "Hacia", Modifier.weight(1f), { "${it.name} (${it.symbol})" }) { toId = it.id }
         }
         NumericField(amount, "Valor en ${from.symbol}") { amount = it }
         ResultCard(result?.let { "${format(it, preferences)} ${to.symbol}" } ?: "Valor no válido")
@@ -702,7 +760,16 @@ private fun UnitsScreen(
 }
 
 @Composable
-private fun HistoryScreen(tool: ToolId, history: List<HistoryItem>, onClear: () -> Unit) {
+private fun HistoryScreen(
+    tool: ToolId,
+    history: List<HistoryItem>,
+    onTogglePinned: (HistoryItem) -> Unit,
+    onRename: (HistoryItem, String) -> Unit,
+    onClear: (includePinned: Boolean) -> Unit
+) {
+    var confirmingClear by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<HistoryItem?>(null) }
+
     if (history.isEmpty()) {
         Column(
             Modifier.fillMaxSize().padding(32.dp),
@@ -718,46 +785,182 @@ private fun HistoryScreen(tool: ToolId, history: List<HistoryItem>, onClear: () 
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.End
-        ) { TextButton(onClick = onClear) { Text("Borrar historial") } }
+        ) { TextButton(onClick = { confirmingClear = true }) { Text("Borrar historial") } }
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(history, key = { it.id }) { item ->
-                val calculatorValues = Regex("[+−×÷]").split(item.expression)
-                    .filter { it.isNotBlank() }
-                val valueCount = if (tool == ToolId.CALCULATOR) calculatorValues.size else 1
-                Card(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                if (tool == ToolId.CALCULATOR) "$valueCount valores" else tool.title,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.createdAt)),
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text("${item.expression} = ${item.result}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        if (tool == ToolId.CALCULATOR) {
-                            Text(
-                                "$valueCount valores: ${calculatorValues.joinToString(" + ")}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
-                }
+                HistoryCard(
+                    tool = tool,
+                    item = item,
+                    onTogglePinned = { onTogglePinned(item) },
+                    onRename = { renaming = item }
+                )
             }
         }
     }
+
+    if (confirmingClear) {
+        ClearHistoryDialog(
+            tool = tool,
+            history = history,
+            onDismiss = { confirmingClear = false },
+            onConfirm = {
+                confirmingClear = false
+                onClear(it)
+            }
+        )
+    }
+    renaming?.let { item ->
+        HistoryTitleDialog(
+            initialTitle = item.title,
+            onDismiss = { renaming = null },
+            onConfirm = {
+                renaming = null
+                onRename(item, it)
+            }
+        )
+    }
+}
+
+@Composable
+private fun HistoryCard(
+    tool: ToolId,
+    item: HistoryItem,
+    onTogglePinned: () -> Unit,
+    onRename: () -> Unit
+) {
+    val heading = if (tool == ToolId.CALCULATOR) {
+        val count = CalculatorEngine.countValues(item.expression)
+        if (count == 1) "1 valor" else "$count valores"
+    } else {
+        tool.title
+    }
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(heading, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(
+                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.createdAt)),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                IconButton(onClick = onRename) {
+                    Icon(
+                        Icons.Outlined.Edit,
+                        contentDescription = if (item.title.isBlank()) "Poner título" else "Editar título"
+                    )
+                }
+                IconButton(onClick = onTogglePinned) {
+                    Icon(
+                        if (item.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                        contentDescription = if (item.pinned) "Dejar de fijar" else "Fijar",
+                        tint = if (item.pinned) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            }
+            Column(Modifier.padding(end = 12.dp)) {
+                if (item.title.isNotBlank()) {
+                    Text(item.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                }
+                Text(
+                    "${item.expression} = ${item.result}",
+                    fontWeight = if (item.title.isBlank()) FontWeight.Bold else FontWeight.Normal,
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClearHistoryDialog(
+    tool: ToolId,
+    history: List<HistoryItem>,
+    onDismiss: () -> Unit,
+    onConfirm: (includePinned: Boolean) -> Unit
+) {
+    var includePinned by remember { mutableStateOf(false) }
+    val pinnedCount = history.count { it.pinned }
+    val deleteCount = if (includePinned) history.size else history.size - pinnedCount
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Borrar el historial?") },
+        text = {
+            Column {
+                Text(
+                    when (deleteCount) {
+                        0 -> "Todos los elementos están fijados y se conservarán."
+                        1 -> "Se borrará 1 elemento de ${tool.title}. No se puede deshacer."
+                        else -> "Se borrarán $deleteCount elementos de ${tool.title}. No se puede deshacer."
+                    }
+                )
+                if (pinnedCount > 0) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .toggleable(includePinned, role = Role.Checkbox) { includePinned = it }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = includePinned, onCheckedChange = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Borrar también los fijados ($pinnedCount)")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(includePinned) },
+                enabled = deleteCount > 0,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text("Borrar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun HistoryTitleDialog(
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var title by remember { mutableStateOf(initialTitle) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Título del cálculo") },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it.take(MAX_TITLE_LENGTH) },
+                label = { Text("Título") },
+                placeholder = { Text("Compra, alquiler…") },
+                supportingText = { Text("Déjalo vacío para quitarlo.") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { onConfirm(title) })
+            )
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(title) }) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }
 
 @Composable
@@ -794,7 +997,7 @@ private fun SettingsScreen(
         Slider(
             value = decimals.toFloat(),
             onValueChange = {
-                decimals = it.toInt()
+                decimals = it.roundToInt()
                 preferences.decimalPlaces = decimals
             },
             valueRange = 0f..12f,
@@ -839,7 +1042,7 @@ private fun AboutScreen() {
     val context = LocalContext.current
     ToolPage("CalcSphere", "Calcula, convierte y controla tus resultados desde una sola app.") {
         Text(
-            "CalcSphere es una calculadora Android rápida, privada y modular. El historial y las preferencias permanecen en tu dispositivo. Al consultar divisas solo se solicita la moneda base al proveedor de tasas; nunca se envía el importe.",
+            "CalcSphere es una calculadora Android rápida, privada y modular. El historial y las preferencias permanecen en tu dispositivo. Al consultar divisas solo se descarga la tabla de tasas; nunca se envían el importe ni las monedas elegidas.",
             style = MaterialTheme.typography.bodyLarge
         )
         InfoRow("Versión", BuildConfig.VERSION_NAME)
@@ -888,7 +1091,7 @@ private fun ToolPage(title: String, subtitle: String, content: @Composable () ->
 private fun NumericField(value: String, label: String, onValue: (String) -> Unit) {
     OutlinedTextField(
         value = value,
-        onValueChange = onValue,
+        onValueChange = { onValue(it.replace(',', '.')) },
         label = { Text(label) },
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -956,98 +1159,123 @@ private fun FilterButton(label: String, selected: Boolean, modifier: Modifier = 
 }
 
 @Composable
-private fun DropdownField(
-    items: List<String>,
-    selected: String,
-    label: String,
-    modifier: Modifier = Modifier,
-    onSelected: (String) -> Unit
-) {
-    GenericDropdownField(items, selected, label, modifier, { it }, onSelected)
-}
-
-@Composable
 private fun <T> DropdownField(
     items: List<T>,
     selected: T,
     label: String,
     modifier: Modifier = Modifier,
     itemLabel: (T) -> String,
-    onSelected: (T) -> Unit
-) {
-    GenericDropdownField(items, selected, label, modifier, itemLabel, onSelected)
-}
-
-@Composable
-private fun <T> GenericDropdownField(
-    items: List<T>,
-    selected: T,
-    label: String,
-    modifier: Modifier = Modifier,
-    itemLabel: (T) -> String,
+    selectedLabel: (T) -> String = itemLabel,
     onSelected: (T) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(20.dp)
     Box(modifier) {
         OutlinedTextField(
-            value = itemLabel(selected),
+            value = selectedLabel(selected),
             onValueChange = {},
             label = { Text(label) },
             readOnly = true,
-            modifier = Modifier.fillMaxWidth().clickable { expanded = true },
-            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusProperties { canFocus = false }
+                .clearAndSetSemantics {},
+            shape = shape,
             trailingIcon = { Text("▾") }
         )
-        if (expanded) {
-            Dialog(onDismissRequest = { expanded = false }) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 560.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
+        // El campo de texto consume los toques, así que la pulsación la recibe esta capa superior.
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(shape)
+                .clickable(role = Role.DropdownList) { expanded = true }
+                .semantics { contentDescription = "$label: ${itemLabel(selected)}" }
+        )
+    }
+    if (expanded) {
+        SelectionDialog(
+            items = items,
+            selected = selected,
+            label = label,
+            itemLabel = itemLabel,
+            onDismiss = { expanded = false },
+            onSelected = {
+                expanded = false
+                onSelected(it)
+            }
+        )
+    }
+}
+
+@Composable
+private fun <T> SelectionDialog(
+    items: List<T>,
+    selected: T,
+    label: String,
+    itemLabel: (T) -> String,
+    onDismiss: () -> Unit,
+    onSelected: (T) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    val matches = remember(items, search) {
+        val query = searchKey(search.trim())
+        items.filter { searchKey(itemLabel(it)).contains(query) }
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (items.indexOf(selected) - 2).coerceAtLeast(0)
+    )
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.padding(12.dp)) {
+                    Text(label, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
+                    }
+                }
+                if (items.size >= SEARCHABLE_FROM) {
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = { search = it },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        singleLine = true,
+                        label = { Text("Buscar") }
+                    )
+                }
+                HorizontalDivider()
+                if (matches.isEmpty()) {
+                    Text("Sin resultados", Modifier.padding(14.dp))
+                }
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(vertical = 6.dp)
+                ) {
+                    items(matches) { item ->
+                        val isSelected = item == selected
+                        val color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelected(item) }
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(label, Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                            IconButton(onClick = { expanded = false }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Cerrar")
-                            }
-                        }
-                        HorizontalDivider()
-                        LazyColumn(
-                            modifier = Modifier.heightIn(max = 480.dp),
-                            contentPadding = PaddingValues(vertical = 6.dp)
-                        ) {
-                            items(items) { item ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onSelected(item)
-                                            expanded = false
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        itemLabel(item),
-                                        modifier = Modifier.weight(1f),
-                                        fontWeight = if (item == selected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (item == selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                    if (item == selected) Text("✓", color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
+                            Text(
+                                itemLabel(item),
+                                modifier = Modifier.weight(1f),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = color
+                            )
+                            if (isSelected) Text("✓", color = color)
                         }
                     }
                 }
@@ -1055,6 +1283,9 @@ private fun <T> GenericDropdownField(
         }
     }
 }
+
+private fun searchKey(text: String): String =
+    Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
 
 @Composable
 private fun PaletteOption(label: String, selected: Boolean, onClick: () -> Unit) {

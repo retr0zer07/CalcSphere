@@ -5,6 +5,12 @@ import java.math.MathContext
 import java.math.RoundingMode
 
 object CalculatorEngine {
+    private val number = Regex("\\d+(?:[.,]\\d*)?|[.,]\\d+")
+
+    fun countValues(expression: String): Int = number.findAll(expression).count()
+
+    fun hasOperation(expression: String): Boolean = countValues(expression) > 1 || '%' in expression
+
     fun evaluate(expression: String): BigDecimal {
         val normalized = expression
             .replace('×', '*')

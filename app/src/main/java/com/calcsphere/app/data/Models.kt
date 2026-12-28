@@ -22,7 +22,9 @@ data class HistoryItem(
     val tool: ToolId,
     val expression: String,
     val result: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val title: String = "",
+    val pinned: Boolean = false
 )
 
 data class UnitDefinition(
@@ -138,7 +140,7 @@ object UnitCatalog {
             unit("fts", "Pie por segundo", "ft/s", "0.3048")
         )),
         UnitCategory("data", "Tamaño de datos", listOf(
-            unit("bit", "Bit", "bit", "0.000000125"),
+            unit("bit", "Bit", "bit", "0.125"),
             unit("byte", "Byte", "B", "1"),
             unit("kb", "Kilobyte", "KB", "1000"),
             unit("mb", "Megabyte", "MB", "1000000"),
