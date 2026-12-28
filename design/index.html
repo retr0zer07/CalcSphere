@@ -177,29 +177,8 @@
     .brand-mark {
       width: 22px;
       height: 22px;
-      position: relative;
-      border: 1.5px solid var(--ink);
-      border-radius: 50%;
-    }
-
-    .brand-mark::before,
-    .brand-mark::after {
-      content: "";
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      width: 9px;
-      height: 1.5px;
-      background: var(--ink);
-      transform-origin: left center;
-    }
-
-    .brand-mark::before {
-      transform: rotate(45deg);
-    }
-
-    .brand-mark::after {
-      transform: rotate(-45deg);
+      background: url("calc-sphere-logo.png") center / contain no-repeat;
+      filter: brightness(0) saturate(100%);
     }
 
     .history-button {

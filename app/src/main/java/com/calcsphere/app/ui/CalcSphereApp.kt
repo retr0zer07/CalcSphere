@@ -2,6 +2,7 @@ package com.calcsphere.app.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -93,6 +94,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -109,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.calcsphere.app.BuildConfig
+import com.calcsphere.app.R
 import com.calcsphere.app.data.AppPreferences
 import com.calcsphere.app.data.CurrencyCatalog
 import com.calcsphere.app.data.ExchangeRateService
@@ -195,7 +199,13 @@ fun CalcSphereApp(
                 Column {
                     TopAppBar(
                         title = {
-                            Text("CalcSphere", fontWeight = FontWeight.ExtraBold)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CalcSphereLogo(Modifier.size(32.dp))
+                                Text("CalcSphere", fontWeight = FontWeight.ExtraBold)
+                            }
                         },
                         navigationIcon = {
                             IconButton(onClick = {
@@ -281,10 +291,7 @@ fun CalcSphereApp(
 private fun AppDrawer(currentTool: ToolId, onToolSelected: (ToolId) -> Unit) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center
-            ) { Text("±", color = MaterialTheme.colorScheme.onPrimary, fontSize = 23.sp, fontWeight = FontWeight.Bold) }
+            CalcSphereLogo(Modifier.size(48.dp))
             Spacer(Modifier.width(12.dp))
             Column {
                 Text("CalcSphere", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
@@ -330,6 +337,24 @@ private fun toolIcon(tool: ToolId): ImageVector = when (tool) {
     ToolId.UNITS -> Icons.Outlined.Straighten
     ToolId.SETTINGS -> Icons.Outlined.Settings
     ToolId.ABOUT -> Icons.Outlined.Info
+}
+
+@Composable
+private fun CalcSphereLogo(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(28))
+            .background(MaterialTheme.colorScheme.primary)
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(R.drawable.calc_sphere_logo),
+            contentDescription = "Logo de CalcSphere",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
 }
 
 @Composable
@@ -1041,6 +1066,15 @@ private fun SettingsScreen(
 private fun AboutScreen() {
     val context = LocalContext.current
     ToolPage("CalcSphere", "Calcula, convierte y controla tus resultados desde una sola app.") {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(150.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(28.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            CalcSphereLogo(Modifier.size(124.dp))
+        }
         Text(
             "CalcSphere es una calculadora Android rápida, privada y modular. El historial y las preferencias permanecen en tu dispositivo. Al consultar divisas solo se descarga la tabla de tasas; nunca se envían el importe ni las monedas elegidas.",
             style = MaterialTheme.typography.bodyLarge

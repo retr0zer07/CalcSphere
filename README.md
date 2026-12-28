@@ -1,5 +1,9 @@
 # CalcSphere
 
+<p align="center">
+  <img src="docs/calcsphere-cover.png" alt="Logo de CalcSphere" width="900">
+</p>
+
 Calculadora Android nativa, rápida y personalizable construida con Kotlin y Jetpack Compose.
 
 ## Funciones
